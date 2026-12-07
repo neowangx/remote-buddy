@@ -267,6 +267,18 @@ final class RemoteHIDKeyMapper {
         matchedServiceCount > 0
     }
 
+    private func mappingTargets() -> [RemoteHIDMappingService] {
+        let services = matchingServices()
+        // A virtual Xiaomi HID without a physical location can reject UserKeyMapping.
+        // With a confirmed physical T1, do not let that virtual service roll back the T1.
+        guard services.contains(where: {
+            $0.family == .t1Remote && $0.hasVirtualNamePrefix == false && $0.locationID != nil
+        }) else { return services }
+        return services.filter {
+            !($0.family == .xiaomi && $0.hasVirtualNamePrefix == true && $0.locationID == nil)
+        }
+    }
+
     private func matchingServices() -> [RemoteHIDMappingService] {
         serviceProvider?() ?? Self.systemServices(
             additionalIdentitiesByFamily: [
@@ -312,7 +324,7 @@ final class RemoteHIDKeyMapper {
         expectedVoiceKeyNeutralization: Bool,
         requiresT1VoiceKeySuppression: Bool = false
     ) -> Bool {
-        let services = matchingServices()
+        let services = mappingTargets()
         guard expectedPowerKeySuppression || expectedVoiceKeyNeutralization ||
                 requiresT1VoiceKeySuppression || services.contains(where: { $0.family == .t1Remote }) else {
             return true
@@ -343,7 +355,7 @@ final class RemoteHIDKeyMapper {
 
     /// Returns whether currently attached HID services require reapplying key mappings.
     func needsReapply(suppressPowerKey: Bool, neutralizeVoiceKey: Bool) -> Bool {
-        let services = matchingServices()
+        let services = mappingTargets()
         matchedServiceCount = services.count
         return evaluateAppliedServices(
             services,
@@ -354,7 +366,7 @@ final class RemoteHIDKeyMapper {
 
     /// Removes vanished HID services from cached applied state when a Bluetooth bridge leaves `.ready`.
     func pruneAppliedServices() {
-        let services = matchingServices()
+        let services = mappingTargets()
         matchedServiceCount = services.count
         guard !services.isEmpty, var applied = appliedConfiguration else {
             resetAppliedState()
@@ -455,7 +467,7 @@ final class RemoteHIDKeyMapper {
     ) -> Bool {
         lastApplyFailedVerification = false
         guard bootID != nil else { resetAppliedState(); return false }
-        let services = matchingServices()
+        let services = mappingTargets()
         let matchedCount = services.count
         matchedServiceCount = matchedCount
         guard matchedCount > 0 else {
